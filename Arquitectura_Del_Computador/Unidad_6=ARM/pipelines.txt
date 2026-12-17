@@ -1,0 +1,136 @@
+﻿Pipelines
+
+Asumimos un procesador con un registro especial PC (Program Counter)
+que funciona como un puntero a la próxima instrucción a ejecutarse, y un registro especial IR que contiene la instrucción que se está ejecutando.
+
+-Ciclo de instrucciones:
+    fetch/dec/exec es una abreviación de fetch/decode/execute
+    o en español, traer/decodificar/ejecutar.
+    TRAER de la memoria la siguiente instrucción
+    DECODIFICARLA para saber que hay que hacer
+    EJECUTAR la instrucción en la unidad correspondiente (ALU, SSE3, etc.)
+    Más específicamente
+    1. Buscar en la memoria la proxima instrucción (usando el PC) y colocarla en el registro de instrucción IR.
+    2. Modificar el PC para que apunte a la siguiente instruccion.
+    3. Ver de que tipo de instrucción se trata
+    4. Logística del CP             |
+    5. Logística de los datos       |(Calcular las direcciones de memoria si es necesario)
+    6. Lectura de datos de memoria  |
+    7. Ejecutar el cómputo
+    8. Almacenar el resultado
+    9. Volver al paso para comenzar a ejecutar la próxima instrucción.
+    
+-¿Que es un pipeline de CPU?
+    Como vemos, la ejecución de una instrucción que esta en memoria puede
+    ser dividida en varias operaciones más pequeñas que se realizan una
+    detrás de la otra.
+    Cada una de estas operaciones es realizada por diferentes partes de
+    la CPU.
+    Por lo tanto, si se llevan a cabo todas las operaciones para una
+    instrucción y recién entonces se empieza con la siguiente, algunas
+    partes de la CPU se mantienen inactivas mientras no se usan.
+    Además las partes de la instrucción que acceden a memoria generan
+    un cuello de botella. 
+    Una arquitectura con pipeline resuelve estos problemas ejecutando algunas
+    operaciones para una instrucción y otras operaciones para las instrucciones
+    suguientes.
+
+    El pipeline mejora la performance de la CPU. Si la CPU ejecutaba n
+    instrucciones en una unidad de tiempo, el mismo CPU con un pipeline
+    de m etapas ejecuta aproximadamente n*m instrucciones en la misma
+    unidad de tiempo. (Por lo general, la velocidad de la CPU se mide
+    en la cantidad de instrucciones que terminan de ejecutarse en un segundo).
+
+    Una solución sencilla es dividir cada instrucción en sus tres partes
+    fundamentales fecth/dec/exec. Una solución un poco más sofisticada
+    es dividir la etapa exec en dos:
+        *execute: ejecuta la instrucción en la ALU
+        *retire: copia el resultado del acumulador de la ALU a un registro
+            o a un lugar en memoria pertinente.
+
+-¿Que pasa si hay un salto o una interrupción?
+    Cuando se produce un salto se produce un flush del pipeline, es decir
+    se vacían todas las etapas del pipeline dado que contienen información
+    sobre instrucciones que no van a ejecutarse.
+    Luego del flush, se carga la proxima instrucción a ejecutarse realmente
+    y se empieza a usar el pipeline nuevamente.
+    El flush del pipeline introduce, naturalmente, una demora en el sistema.
+    Por eso, un programa con pocos saltos es más eficiente.
+    Una forma de evitar los flushes, es saber que rama del condicional
+    va a ejecutarse. El problema de la parada implica que eso es imposible,
+    pero el procesador, a través de alguna heurística intenta predecirlo
+    y solo hace un flush si se equivocó. Esta tecnica se llama branch prediction.
+    
+-¿Que sucede si el resultado de la ejecución de una operación afecta a
+un operando de la siguiente?
+    Por ejemplo pensemos en el siguiente fragmento de codigo
+
+        ...
+        #rax = 10
+        #rdi = 20
+        #rsi = 30
+        addq %rdi, %rax         #rax += rdi     PC 
+        addq %rsi, %rax         #rax += rsi     PC +4
+        movq $24, %rcx          #rcx += 24      PC +8
+        movl (%rax, %rcx, 4)                    PC +12
+        ...
+
+    Luego la instruccion en PC +4 se ejecutará antes de que %rax tenga
+    el valor correcto. Esto produce una inconsistencia en el programa
+    que es obviamente inaceptable.
+
+    ¿Como solucionamos este problema?
+
+        Cuando decodificamos la instrucción A, podemos saber si depende
+        del resultado de una instrucción anterior B. Si es así, se "paraliza"
+        (stall) el pipeline hasta que haya terminado el retire de la
+        instruccion B.
+        Cuando ocurre un stall la instrucción que estaba siendo decodificada
+        permanece en esa etapa del pipeline hasta que sus argumentos esten
+        listos para usarse. Al igual que con el branch prediction, los
+        stalls causan que la CPU funcione más lenta.
+
+    -¿Como mejoramos el rendimiento de los stalls?
+
+        Supongamos que las instrucciones A, B y C se encuentran en orden
+        y supongamos que la instruccion B depende de A, pero C no.
+        Luego podemos ejecutar la instrucción C mientras esperamos que los
+        argumentos de B esten listos.
+        A este esquema se lo llama Out of Orden Execution y es común en
+        procesadores modernos. La arquitectura asegura que el retire de
+        las instrucciones se realizan en el orden establecido por el
+        código. Se usan colas de prioridad.
+
+        1. Instruction fetch
+        2. Instruction decode (se decide si la instruccion esta lista
+                                para ejecutarse o no).
+        3. Execution queue (Una cola que guarda las instrucciones que
+                                aun no se ejecutaron)
+        4. Execute
+        5. Retire queue (Una cola que guarda los resultados que ya se
+                            calcularon pero que aun no pueden ser emitidos)
+
+-PIPELINES EN LA VIDA REAL
+    Son más complejos que el pipeline que usamos de ejemplo.
+    *Los CPU Intel mas viejos tenían hasta 30 etapas, pero eran tan
+    complejos que el gasto de energía los volvía ineficientes
+    *Los CPU Intel actuales tienen entre 13 y 15 etapas
+    *Los CPU ARM más viejos tenian pipeline de 3 etapas
+    *Los CPU ARM más modernos tienen entre 7 y 24 etapas
+
+-Pipelines superescalares
+    (extraido del libro Tanenbaum)
+
+    Si un pipeline es bueno, dos son mejores.
+    La idea es: una única unidad de busqueda de instrucciones trae pares de instrucciones y coloca cada una en un pipeline distinto ( cada pipeline cuenta con su propia ALU, su propio SSE3, etc). Esto requiere que las dos instrucciones sean independientes y que no compitan por el uso de registros.
+    Es el compilador el que debe garantizar esto.
+    El hardware no verifica que las instrucciones sean compatibles y produce un resultado erroneo si no lo son.
+    Otra idea es: tener un solo pipeline pero con varias ALUs
+
+-Y si queremos TODAVIA MAS rendimiento?
+    Agregar nucleos
+    Agregar procesadores
+    Agregar otra computadora y conectarla
+    
+    
+    

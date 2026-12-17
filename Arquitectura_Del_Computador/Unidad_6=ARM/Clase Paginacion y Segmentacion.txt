@@ -1,0 +1,149 @@
+.text
+.global main
+main:
+	movq $1000, 0x2000
+	incq 0x2000
+	ret
+	
+	�Que pasa si ejecutamos dos veces test (concurrentemente)?
+	hay un conflicto con la memoria.
+	Para solucionar los accesos a la misma direccion podemos:
+		-El SO reescriba el programa reasigna las direcciones
+			(muy costoso)
+		-Los programas cooperan
+		-Los programas NO utilizan direcciones de memoria REALES si no
+			que utilizan una direccion virtual
+			
+			La arquitecturax86_64 provee una unidad de manejo de memoria
+			(MMU) que TRADUCE direcciones virtuales en direcciones reales
+			El SO va a "configurar" la MMU con distintas traducciones para
+			cada programa T:N0 ---> N0
+			
+		�Como traducir direcciones virtuales a reales?
+		Asumamos un i386
+		T:DV--->DR
+		DR = DV = [0, 2³² -1]
+		La "función" T hay que implementarla en la MMU y su configuración
+		es dinámica
+		---------------------------------
+		|Direccion virtual|Direccion real
+		|----------------------------------
+		|	0			  | 1500
+		|-----------------|----------------
+		|	1			  |	2000	
+		|
+		|
+		|
+		|
+		|
+		|
+			
+	¿Esta tabla donde se almacena?
+	En la RAM, utilizando una dirección REAL
+	¿Cuánto ocupa esta tabla? Como estamos en i386 cada posición de la
+	tabla necesita 32 bits--->4 bytes.
+	Necesitamos 2^32 posiciones
+	Luego la tabla ocupa ¡16 gb!
+	Hay algo que no funciona...
+	
+	Solución: T(DV) = DV + k
+		-Podemos hacer que la traducción sea sumar una constante y elegimos
+		una constante distinta para cada programa.
+		-Lo que debemos almacenar es la constante de cada programa.
+		-Sin embargo todavía pueden haber colisiones en memoria ejemplo
+			test1 accede la 900 y su k es 100
+			test2 accede a la 990 y su k es 10
+			
+		-Podemos solucionar esto indicando inicio y fin del rango válido
+				|x+k     si x < N
+		T(x) =  |
+				| bottom si no
+
+	Esto se utiliza en x86_64 y se llama  SEGMENTACIÓN
+	Lo que necesitamos mantener son dos valores por proceso
+		1--> inicio del segmento
+		2-->fin del segmento
+		
+	Ahora la traducción se realiza 
+				|x+inicio     si x < N
+		T(x) =  |
+				|SEGFAULT     si no
+						(o SIGSEGV)
+						
+	SEGMENTACIÓN - Desventajas
+	Al utilizar segmentación el sistema tiende a fragmentarse i.e. hay 
+	"huecos" chicos que no se pueden utilizar.
+	Se puede desfragmentar. Es costoso ya que debo copiar todo el segmento
+	a otro lugar.
+	Es dificil hacer allocacion dinamica de memoria
+	Si queremos utilizar SWAP tenemos granularidad de segmento
+	
+	Actualmente esto NO se usa aunque el MMU nos obliga a usarlo.
+	Todos los segmentos comienzan en 0 y tienen limite +inf
+	La función de traducción es la identidad
+	
+	PAGINACION
+	Dividimos la memoria (real y virtual) en bloques de tamaño fijo (ej 
+	512 bytes) llamados PÁGINAS 
+	Dentro de cada página los bytes son contiguos.
+	Mantenemos una tabla (un indice) de página que nos dice que pagina
+	real guarda una pagina virtual dada.
+	Si la tabla de paginación la guardamos en un arreglo PT, y suponemos
+	el tamaño de pagina 512
+	T(x) ----> PT[x/512] * 512  +  x mod 512 --------------> todas estas cuentas                                                       se hacen en la MMU
+				|
+			Busco el numero de pagina
+			virtual y luego busco que
+			pagina real le corresponde
+			
+	La MMU utiliza la tabla de traducciones (PT) para cada proceso para 
+	realizar la traducción.
+	¿Que pasa con la fragmentación? Paginacion no tiene fragmentacion
+	La tabla de traducción puede ser desordenada, luego si tenemos que
+	hacer lugar para un proceso en dos huecos, podemos hacerlo simplemente
+	mandando cada pagina del proceso a dos reales no necesariamente contiguas.
+	
+	¿Cuanto ocupa la tabla? Con 4gb de ram y ramaño de pagina 512 bytes---> cuentitas ---> 2^23 bloquecitos
+	podemos representar cada bloquecito con un numero binario de 23 bits
+	i.e. cada pagina ocupa 23 bits. ~ 3 bytes
+	Tengo 2^23 paginas
+	la tabla ocupa ~ 2^23 * 3 bytes ~ 24 000 000 ~ 24 mb
+	Como la primer columna de la "tabla" esta ordenada, solo guardamos la segunda en un arreglo indexado.
+	
+	Al usar paginacion no tenemos fragmentación (aunque si deperdicio dentro de la página)
+	Se puede implementar memoria dinámica asignandole una página libre al programa
+	El SWAP puede enviar páginas al disco, mejorando la granularidad
+	Paginacion se utiliza en todas las arquitecturas modernas y SOs
+	
+	Desventajas
+	Desperdicio en las páginas (fragmentacion interna)
+	Usa memoria para tablas
+	Elección del tamaño de pagina( valores chicos---> tienen tablas gigantes pero tienen poco desperdicio
+									valores grandes ---> tienen tablas chicas pero mas desperdicio
+									Para x86_64 se usan 4kb, 1mb, o 1gb
+									)
+									
+	Mas administración para el sistema operativo
+	Cada vez que accedo a memoria tengo que revisar PT ¡Que esta en memoria! 
+	Duplicamos los accesos a memoria
+	Muy costoso... Lo solucionamos con memoria caché.
+	
+	Paginación jerarquica.
+	
+	*La idea es tener un directorio de tablas de traducciones.
+	*Achica la cantidad de información que es necesario guardar en memoria
+	*Desventaja: Seguimos incrementando la cantidad de acceso a memoria. 
+	    Lo seguimos solucionando con memoria cache.
+	    
+En arquitectura x86_64:
+    Tenemos tres posibles elecciones de tamaño de paginas:
+        * 4 kb
+        * 1 mb
+        * 1 gb
+
+En arquitectura i386:
+    Tenemos tres posibles elecciones de tamaño de paginas:
+        * 4 kb ---> 2 niveles de jerarquia
+        * 2 mb ---> 2 niveles de jerarquia
+        * 4 mb ---> 1 nivel de jerarquia
+	
